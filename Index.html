@@ -1,0 +1,73 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DETI2026 DANCE</title><style>
+*{box-sizing:border-box}body{margin:0;background:#12002b;color:#fff;font-family:Arial;overflow:hidden}
+header{display:flex;justify-content:space-between;align-items:center;padding:8px 18px}
+.logo{font-size:34px;font-weight:900;font-style:italic;color:#ff2ea6;text-shadow:0 0 14px #00e5ff}
+#score{font-size:26px;font-weight:bold;background:#2a0066;border:2px solid #00e5ff;border-radius:14px;padding:8px 16px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 14px}
+.box{border:3px solid #ff2ea6;border-radius:20px;background:#1d0047;height:62vh;position:relative;overflow:hidden}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.tag{position:absolute;top:10px;left:12px;z-index:3;background:#000a;padding:6px 12px;border-radius:10px;font-weight:bold}
+#game{display:flex;flex-direction:column;align-items:center;justify-content:center}
+#feedback{font-size:46px;font-weight:900;color:#39ff14;min-height:56px}
+#arrow{font-size:170px;line-height:1;color:#39ff14;text-shadow:0 0 35px #39ff14}
+#word{font-size:50px;font-weight:900;background:#063;border:3px solid #39ff14;border-radius:16px;padding:2px 34px}
+#arm{font-size:22px;color:#00e5ff;margin-top:10px;font-weight:bold;min-height:28px}
+#next{display:flex;gap:12px;justify-content:center;padding:12px}
+.next{width:86px;height:64px;border:3px solid #00e5ff;border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:42px;background:#2a0066}
+.next.active{border-color:#39ff14;color:#39ff14;box-shadow:0 0 18px #39ff14}
+button{position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);background:#ff2ea6;color:#fff;border:0;border-radius:18px;padding:20px 30px;font-size:24px;font-weight:bold}
+#full{left:auto;right:12px;top:auto;bottom:12px;transform:none;padding:10px 14px;font-size:18px}
+</style></head><body>
+<header><div class="logo">DETI2026 DANCE</div><div id="score">⭐ Punkte: 0</div></header>
+<main>
+<section class="box"><div class="tag">📷 KAMERA • LIVE</div><video id="v" playsinline muted></video><canvas id="c" width="640" height="480"></canvas><button id="start">▶ Spiel starten</button><button id="full">⛶ Vollbild</button></section>
+<section class="box" id="game"><div id="feedback">Bereit?</div><div id="arrow">⬆</div><div id="word">HOCH</div><div id="arm">Arm: -</div></section>
+</main><div id="next"></div>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<script>
+const moves=[['HOCH','⬆'],['LINKS','⬅'],['RECHTS','➡'],['RUNTER','⬇']];
+let seq=Array.from({length:5},()=>Math.floor(Math.random()*4)),idx=0,score=0,playing=false,deadline=0,audio,lockUntil=0;
+const $=id=>document.getElementById(id);
+function beep(f){if(!audio)audio=new(window.AudioContext||window.webkitAudioContext)();let o=audio.createOscillator(),g=audio.createGain();o.frequency.value=f;o.connect(g);g.connect(audio.destination);g.gain.value=.15;o.start();o.stop(audio.currentTime+.18)}
+function show(){let m=moves[seq[idx]];$('arrow').textContent=m[1];$('word').textContent=m[0];
+ $('next').innerHTML=seq.map((s,i)=>`<div class="next ${i==idx?'active':''}">${moves[s][1]}</div>`).join('');deadline=Date.now()+4000;lockUntil=Date.now()+350}
+function advance(ok){$('feedback').textContent=ok?'SUPER!':'VERPASST';$('feedback').style.color=ok?'#39ff14':'#ff3355';
+ if(ok){score+=100;beep(880)}else beep(220);$('score').textContent='⭐ Punkte: '+score;
+ idx++;if(idx>=seq.length){idx=0;seq=Array.from({length:5},()=>Math.floor(Math.random()*4))}show()}
+/* Arm-Erkennung, gemessen an der Schulterbreite statt festen Werten.
+   Kamera ist gespiegelt: hohe x-Werte = auf dem Bildschirm links. */
+function armDirection(lm){
+ const ls=lm[11],rs=lm[12],le=lm[13],re=lm[14],lw=lm[15],rw=lm[16],lh=lm[23],rh=lm[24];
+ const sw=Math.max(.07,Math.abs(ls.x-rs.x));           // Schulterbreite als Maßstab
+ const cx=(ls.x+rs.x)/2, sy=(ls.y+rs.y)/2, hy=(lh.y+rh.y)/2;
+ // HOCH: eine Hand deutlich über der Schulter (jetzt leichter)
+ const hoch=Math.max(ls.y-lw.y,rs.y-rw.y)/sw;
+ // LINKS/RECHTS: Hand UND Ellbogen seitlich raus, Hand ungefähr auf Schulterhöhe
+ // Ellbogen mitprüfen verhindert, dass ein hängender Arm als seitlich zählt
+ const linksHand=(Math.max(lw.x,rw.x)-cx)/sw, linksEll=(Math.max(le.x,re.x)-cx)/sw;
+ const rechtsHand=(cx-Math.min(lw.x,rw.x))/sw, rechtsEll=(cx-Math.min(le.x,re.x))/sw;
+ const handYlinks=(lw.x>rw.x?lw.y:rw.y), handYrechts=(lw.x<rw.x?lw.y:rw.y);
+ const seitlichLinks=(linksHand>1.35&&linksEll>0.75&&handYlinks<hy&&handYlinks>sy-1.2*sw)?linksHand:0;
+ const seitlichRechts=(rechtsHand>1.35&&rechtsEll>0.75&&handYrechts<hy&&handYrechts>sy-1.2*sw)?rechtsHand:0;
+ // RUNTER: beide Hände unten bei der Hüfte, nicht seitlich ausgestreckt
+ const runter=(lw.y>hy-0.35*sw&&rw.y>hy-0.35*sw&&linksHand<1.35&&rechtsHand<1.35)?1.6:0;
+ const werte=[hoch>0.65?hoch:0,seitlichLinks,seitlichRechts,runter];
+ let best=-1,bv=0;werte.forEach((w,i)=>{if(w>bv){bv=w;best=i}});
+ return best;
+}
+function detect(lm){let got=armDirection(lm);
+ $('arm').textContent='Arm: '+(got>=0?moves[got][0]:'-');
+ if(!playing||Date.now()<lockUntil)return;
+ if(got===seq[idx])advance(true);else if(Date.now()>deadline)advance(false)}
+show();
+$('full').onclick=()=>document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();
+$('start').onclick=async()=>{try{beep(660);let st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}}});
+ $('v').srcObject=st;await $('v').play();$('start').style.display='none';playing=true;show();
+ let pose=new Pose({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/pose/'+f});
+ pose.setOptions({modelComplexity:1,smoothLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
+ pose.onResults(r=>{let x=$('c').getContext('2d');x.clearRect(0,0,640,480);if(r.poseLandmarks){drawConnectors(x,r.poseLandmarks,POSE_CONNECTIONS,{color:'#00e5ff',lineWidth:4});drawLandmarks(x,r.poseLandmarks,{color:'#ff2ea6',radius:5});detect(r.poseLandmarks)}});
+ (async function loop(){await pose.send({image:$('v')});requestAnimationFrame(loop)})();
+}catch(e){$('feedback').textContent='Kamera erlauben!'}};
+</script></body></html>
